@@ -201,8 +201,14 @@ export async function getProjecao(tournamentSlug: string): Promise<ProjecaoData>
 
   const ajuste = await ajustarForcas(supabase);
 
-  const [{ data: tiesRaw }, { data: matchesRaw }, { data: predsRaw }, { data: podiosRaw }, { data: rankingRaw }] =
-    await Promise.all([
+  const [
+    { data: tiesRaw },
+    { data: matchesRaw },
+    { data: predsRaw },
+    { data: podiosRaw },
+    { data: rankingRaw },
+    { data: decididasRaw },
+  ] = await Promise.all([
       supabase
         .from('ties')
         .select(
@@ -228,6 +234,14 @@ export async function getProjecao(tournamentSlug: string): Promise<ProjecaoData>
         .from('tournament_rankings')
         .select('user_id, total_points, profiles(username, avatar_url)')
         .eq('tournament_id', tid ?? -1),
+      // Competições com pódio já pago. É desta tabela que o banco tira o
+      // `podium_points` que está dentro de `total_points` — por isso a
+      // simulação não pode pagá-lo de novo. Ver `settledPodiums` em pool.ts.
+      supabase
+        .from('tournament_competition_results')
+        .select('competition')
+        .eq('tournament_id', tid ?? -1)
+        .not('champion_team', 'is', null),
     ]);
 
   const placar = new Map<number, { home: number; away: number } | null>();
@@ -382,6 +396,7 @@ export async function getProjecao(tournamentSlug: string): Promise<ProjecaoData>
           strengths: ajuste.strengths,
           baselines: baselinesDoBolao,
           roundOrder: ROUND_ORDER,
+          settledPodiums: new Set(((decididasRaw ?? []) as any[]).map((d) => d.competition as string)),
           scenarios: 4000,
           seed: 20260801,
         })

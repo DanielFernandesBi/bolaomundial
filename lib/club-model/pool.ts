@@ -78,6 +78,20 @@ export interface PoolInput {
   baselines: Map<string, CompetitionBaseline>;
   /** Fases da primeira à última, ex.: ['oitavas','quartas','semi','final']. */
   roundOrder: string[];
+  /**
+   * Competições cujo pódio JÁ ESTÁ em `basePoints`.
+   *
+   * O pódio de uma competição decidida entra em `tournament_rankings` pelo
+   * banco (recompute_competition_podium), e `basePoints` vem de lá. Sem esta
+   * lista o Monte Carlo reproduzia a final já jogada, achava o mesmo campeão e
+   * pagava o pódio DE NOVO — em 28/11/2026 a projeção mostrava Graciano com
+   * +100 pontos a ganhar quando só restava um jogo, cujo máximo é 70.
+   *
+   * A fonte é a mesma que o banco usa: `tournament_competition_results`.
+   * Não se deduz "decidida" de a final estar jogada, porque o placar de 90
+   * minutos não diz quem venceu nos pênaltis, e o motor sortearia de novo.
+   */
+  settledPodiums?: Set<string>;
   scenarios?: number;
   seed?: number;
 }
@@ -221,6 +235,7 @@ export function runPoolSimulation(input: PoolInput): PoolResult {
     strengths,
     baselines,
     roundOrder,
+    settledPodiums,
     scenarios = 4000,
     seed = 20260801,
   } = input;
@@ -451,6 +466,8 @@ export function runPoolSimulation(input: PoolInput): PoolResult {
       if (campeao && vice) {
         const chave = `${comp}|${campeao}`;
         titulosClube.set(chave, (titulosClube.get(chave) ?? 0) + 1);
+        // Pódio já pago fica de fora: ele está em basePoints.
+        if (settledPodiums?.has(comp)) continue;
         for (const pick of podioPorComp.get(comp) ?? []) {
           const i = idx.get(pick.userId);
           if (i === undefined) continue;

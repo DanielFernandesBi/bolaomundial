@@ -262,5 +262,42 @@ console.log('\n4. PALPITES PONTUAM\n');
     frequencia > 0.1 && frequencia < 0.4, `${(frequencia * 100).toFixed(0)}%`);
 }
 
+{
+  // Regressão de 28/11/2026. Com a Sul-Americana e a Libertadores decididas, a
+  // projeção pagava os dois pódios outra vez em cima de `basePoints` — que já
+  // os continha — e mostrava +100 pontos a ganhar quando só restava um jogo.
+  console.log('\n6. PÓDIO JÁ PAGO NÃO É PAGO DE NOVO\n');
+  // Chave inteira resolvida pelo admin: A campeão, E vice, em todo cenário.
+  const vencedores: Record<number, string> = {
+    100: 'A', 101: 'C', 102: 'E', 103: 'G', 200: 'A', 201: 'E', 300: 'A',
+  };
+  const ties = chaveDe8('copa', true).map((t) => ({ ...t, winnerTeam: vencedores[t.tieId] }));
+  const podiumPicks = [{ userId: 'u1', competition: 'copa', champion: 'A', runnerUp: 'E' }];
+  const dos = (r: ReturnType<typeof runPoolSimulation>) =>
+    r.players.find((p) => p.username === 'Ana')!;
+
+  // Final ainda não registrada no banco: o pódio NÃO está em basePoints, e a
+  // simulação tem de pagá-lo.
+  const aPagar = dos(runPoolSimulation(base({ ties, podiumPicks })));
+  checa('pódio ainda não pago entra na projeção', aPagar.meanPoints === 65,
+    `${aPagar.meanPoints} pts`);
+
+  // Final registrada: o banco já somou os 65 em total_points.
+  const jaPago = dos(runPoolSimulation(base({
+    ties, podiumPicks,
+    players: jogadores.map((p) => (p.userId === 'u1' ? { ...p, basePoints: 65 } : p)),
+    settledPodiums: new Set(['copa']),
+  })));
+  checa('pódio já pago não é somado duas vezes', jaPago.meanPoints === 65,
+    `${jaPago.meanPoints} pts (seriam 130 com a soma dupla)`);
+  checa('e a faixa não passa do que é possível', jaPago.p95 === 65, `p95 ${jaPago.p95}`);
+
+  // O campeão do clube continua contado: "quem leva a taça" segue em 100%.
+  const r = runPoolSimulation(base({ ties, podiumPicks, settledPodiums: new Set(['copa']) }));
+  const taca = r.clubTitleChance.find((c) => c.competition === 'copa' && c.team === 'A');
+  checa('chance de título do clube continua 100% com pódio já pago', taca?.chance === 1,
+    `${taca?.chance}`);
+}
+
 console.log(`\n${falhas === 0 ? 'TODAS AS VERIFICAÇÕES PASSARAM' : `${falhas} VERIFICAÇÃO(ÕES) FALHARAM`}\n`);
 process.exit(falhas === 0 ? 0 : 1);
