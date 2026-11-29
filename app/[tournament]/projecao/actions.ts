@@ -188,6 +188,41 @@ async function ajustarForcas(supabase: any): Promise<Ajuste> {
   };
 }
 
+// ── Palpites, sem o corte silencioso da API ─────────────────────────────────
+//
+// A API do Supabase devolve NO MÁXIMO 1000 linhas por consulta, e corta sem
+// erro e sem aviso. Este torneio tem 1344 palpites. A consulta antiga, sem
+// paginação e sem ordem, recebia os 1000 primeiros da ordem física da tabela —
+// que deixavam de fora justamente os mais recentes. Em 29/11/2026 nenhum dos 7
+// palpites da final da Copa do Brasil entrava: ninguém pontuava na final
+// simulada, a vantagem do líder ficava intocável e a projeção dava 100% a ele.
+//
+// Pagina por `id` (ordem estável, senão uma página pode repetir ou pular
+// linhas) e avança pelo tamanho que de fato voltou, não pelo tamanho pedido:
+// se o teto do projeto for menor que PAGINA, parar no primeiro lote "curto"
+// reintroduziria o mesmo corte.
+//
+// Erro é lançado em vez de engolido: projeção feita com parte dos palpites é
+// errada sem avisar, e é exatamente o defeito que esta função existe para
+// fechar.
+async function todosOsPalpites(supabase: any, tid: number): Promise<{ data: any[] }> {
+  const PAGINA = 1000;
+  const linhas: any[] = [];
+  for (let de = 0; ; ) {
+    const { data, error } = await supabase
+      .from('predictions')
+      .select('id, user_id, match_id, pred_home, pred_away, pred_pen_winner, matches!inner(tournament_id)')
+      .eq('matches.tournament_id', tid)
+      .order('id', { ascending: true })
+      .range(de, de + PAGINA - 1);
+    if (error) throw new Error(`Projeção: falha ao ler os palpites (${error.message})`);
+    if (!data || data.length === 0) break;
+    linhas.push(...data);
+    de += data.length;
+  }
+  return { data: linhas };
+}
+
 // ── Projeção pública ────────────────────────────────────────────────────────
 export async function getProjecao(tournamentSlug: string): Promise<ProjecaoData> {
   const supabase = await createServerSupabaseClient();
@@ -222,10 +257,7 @@ export async function getProjecao(tournamentSlug: string): Promise<ProjecaoData>
         .from('matches')
         .select('id, status, score_home, score_away, team_home, home_iso, team_away, away_iso')
         .eq('tournament_id', tid ?? -1),
-      supabase
-        .from('predictions')
-        .select('user_id, match_id, pred_home, pred_away, pred_pen_winner, matches!inner(tournament_id)')
-        .eq('matches.tournament_id', tid ?? -1),
+      todosOsPalpites(supabase, tid ?? -1),
       supabase
         .from('podium_predictions')
         .select('user_id, competition, champion_team, runner_up_team')
